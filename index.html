@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Familie">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Familienplaner</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1a1d21;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;--accent-text:#fff;--done:#9ca3af;--danger:#dc2626}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d23;--text:#e8eaed;--muted:#9aa0a6;--line:#2a2e36;--accent:#4f8cff;--accent-text:#0b1220;--done:#6b7280;--danger:#f87171}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{min-height:100vh}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--card);border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0}
+header .who{font-size:13px;color:var(--muted);display:flex;gap:10px;align-items:center}
+main{max-width:640px;margin:0 auto;padding:16px 16px calc(84px + env(safe-area-inset-bottom))}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav.tabs button{flex:1;padding:12px 0;border:0;background:none;color:var(--muted);font:inherit;font-size:14px;cursor:pointer}
+nav.tabs button.on{color:var(--accent);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 0 8px}
+input,select,button{font:inherit}
+input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
+.btn{padding:10px 14px;border:0;border-radius:8px;background:var(--accent);color:var(--accent-text);font-weight:600;cursor:pointer}
+.btn.ghost{background:none;color:var(--accent);border:1px solid var(--line)}
+.btn.small{padding:6px 10px;font-size:14px}
+.row{display:flex;gap:8px;margin-bottom:8px}
+.row>*{min-width:0}
+.grow{flex:1}
+ul{list-style:none;margin:0;padding:0}
+.item{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.item .name{flex:1;word-break:break-word}
+.item .qty{color:var(--muted);font-size:14px;white-space:nowrap}
+.item.done .name{text-decoration:line-through;color:var(--done)}
+.chk{width:26px;height:26px;border-radius:50%;border:2px solid var(--muted);background:none;color:var(--accent-text);cursor:pointer;flex:none;line-height:1;padding:0}
+.item.done .chk{background:var(--accent);border-color:var(--accent)}
+.x{border:0;background:none;color:var(--muted);font-size:22px;cursor:pointer;padding:0 4px}
+.x:hover{color:var(--danger)}
+.weeknav{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.weeknav .label{font-weight:600}
+.day.today{border-color:var(--accent)}
+.day h2.today{color:var(--accent)}
+.meal{margin-top:10px}
+.meal .mlabel{font-size:13px;color:var(--muted);margin-bottom:2px}
+.meal form{display:flex;gap:6px;margin-top:4px}
+.meal input{padding:7px 10px;font-size:15px}
+.empty{color:var(--muted);text-align:center;padding:10px 0}
+.center{max-width:360px;margin:12vh auto 0;padding:0 16px}
+.center h1{text-align:center}
+.center .card form>*{margin-bottom:10px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom));background:#111;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;z-index:10;max-width:90%}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL = 'https://thxrxlvwpozrweojiodv.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_l2kigro1zpJaJz0n-r5knA_sAx4hSeG';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const ABT = ['Obst & Gemüse','Milchprodukte','Fleisch & Fisch','Backwaren','Trockenwaren','Getränke','Tiefkühl','Haushalt','Sonstiges'];
+const MEALS = [['fruehstueck','Frühstück'],['mittag','Mittagessen'],['abend','Abendessen']];
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const mondayOf = d => addDays(d, -((d.getDay() + 6) % 7));
+
+let me = null, tab = 'einkauf', weekStart = mondayOf(new Date()), channel = null;
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3500);
+}
+async function run(promise) {
+  const { data, error } = await promise;
+  if (error) { toast('Fehler: ' + error.message); throw error; }
+  return data;
+}
+
+/* ---------- Login ---------- */
+function showLogin() {
+  if (channel) { sb.removeChannel(channel); channel = null; }
+  me = null;
+  $('#app').innerHTML = `
+    <div class="center">
+      <h1>Familienplaner</h1>
+      <div class="card"><form id="login">
+        <input type="email" name="email" placeholder="E-Mail" autocomplete="username" required>
+        <input type="password" name="pw" placeholder="Passwort" autocomplete="current-password" required>
+        <button class="btn" style="width:100%">Anmelden</button>
+      </form></div>
+    </div>`;
+  $('#login').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target;
+    const { data, error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.pw.value });
+    if (error) return toast('Anmeldung fehlgeschlagen: ' + error.message);
+    await start(data.user);
+  };
+}
+
+function showNameSetup(user) {
+  $('#app').innerHTML = `
+    <div class="center">
+      <h1>Willkommen!</h1>
+      <div class="card"><form id="nameform">
+        <p>Wie sollen wir dich in der App nennen?</p>
+        <input name="name" placeholder="Dein Name" required>
+        <button class="btn" style="width:100%">Weiter</button>
+      </form></div>
+    </div>`;
+  $('#nameform').onsubmit = async e => {
+    e.preventDefault();
+    const name = e.target.name.value.trim();
+    if (!name) return;
+    me = await run(sb.from('personen').insert({ user_id: user.id, name }).select().single());
+    showApp();
+  };
+}
+
+async function start(user) {
+  const rows = await run(sb.from('personen').select('*').eq('user_id', user.id).limit(1));
+  if (rows.length) { me = rows[0]; showApp(); } else showNameSetup(user);
+}
+
+/* ---------- App-Rahmen ---------- */
+function showApp() {
+  $('#app').innerHTML = `
+    <header>
+      <h1>Familienplaner</h1>
+      <div class="who"><span>${esc(me.name)}</span><button class="btn ghost small" id="logout">Abmelden</button></div>
+    </header>
+    <main id="view"></main>
+    <nav class="tabs">
+      <button data-tab="einkauf">Einkauf</button>
+      <button data-tab="essen">Essensplan</button>
+    </nav>`;
+  $('#logout').onclick = async () => { await sb.auth.signOut(); showLogin(); };
+  document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+
+  channel = sb.channel('live')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'einkaufsartikel' }, () => tab === 'einkauf' && loadEinkauf())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'essensplan' }, () => tab === 'essen' && loadEssen())
+    .subscribe();
+  setTab(tab);
+}
+
+function setTab(t) {
+  tab = t;
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  if (t === 'einkauf') buildEinkauf(); else buildEssen();
+}
+
+/* ---------- Einkaufszettel ---------- */
+function buildEinkauf() {
+  $('#view').innerHTML = `
+    <div class="card">
+      <form id="addform">
+        <div class="row"><input class="grow" name="name" placeholder="Artikel hinzufügen" required autocomplete="off"></div>
+        <div class="row">
+          <input name="menge" placeholder="Menge" inputmode="decimal" style="width:90px">
+          <input name="einheit" placeholder="Einheit" style="width:100px" autocomplete="off">
+          <select name="abt" class="grow">${ABT.map(a => `<option>${esc(a)}</option>`).join('')}</select>
+        </div>
+        <button class="btn" style="width:100%">Hinzufügen</button>
+      </form>
+    </div>
+    <div id="list"></div>`;
+  $('#addform').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target;
+    const m = parseFloat(f.menge.value.replace(',', '.'));
+    await run(sb.from('einkaufsartikel').insert({
+      name: f.name.value.trim(),
+      menge: isNaN(m) ? null : m,
+      einheit: f.einheit.value.trim() || null,
+      abteilung: f.abt.value,
+      hinzugefuegt_von: me.id
+    }));
+    const abt = f.abt.value;
+    f.reset(); f.abt.value = abt; f.name.focus();
+    loadEinkauf();
+  };
+  $('#list').onclick = async e => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const id = b.dataset.id;
+    if (b.dataset.act === 'toggle') await run(sb.from('einkaufsartikel').update({ gekauft: b.dataset.state !== 'true' }).eq('id', id));
+    if (b.dataset.act === 'del') await run(sb.from('einkaufsartikel').delete().eq('id', id));
+    if (b.dataset.act === 'clear') await run(sb.from('einkaufsartikel').delete().eq('gekauft', true));
+    loadEinkauf();
+  };
+  loadEinkauf();
+}
+
+const qty = i => [i.menge != null ? String(i.menge).replace('.', ',') : '', i.einheit || ''].join(' ').trim();
+const itemRow = i => `
+  <li class="item ${i.gekauft ? 'done' : ''}">
+    <button class="chk" data-act="toggle" data-id="${i.id}" data-state="${i.gekauft}" aria-label="Abhaken">${i.gekauft ? '✓' : ''}</button>
+    <span class="name">${esc(i.name)}</span><span class="qty">${esc(qty(i))}</span>
+    <button class="x" data-act="del" data-id="${i.id}" aria-label="Löschen">×</button>
+  </li>`;
+
+async function loadEinkauf() {
+  const items = await run(sb.from('einkaufsartikel').select('*').order('erstellt_am'));
+  const el = $('#list');
+  if (!el) return;
+  const open = items.filter(i => !i.gekauft), done = items.filter(i => i.gekauft);
+  const groups = {};
+  open.forEach(i => (groups[i.abteilung || 'Sonstiges'] ??= []).push(i));
+  const order = [...ABT.filter(a => groups[a]), ...Object.keys(groups).filter(a => !ABT.includes(a))];
+  let html = order.map(a => `<div class="card"><h2>${esc(a)}</h2><ul>${groups[a].map(itemRow).join('')}</ul></div>`).join('');
+  if (!open.length) html += '<div class="empty">Der Einkaufszettel ist leer.</div>';
+  if (done.length) html += `<div class="card"><h2>Gekauft</h2><ul>${done.map(itemRow).join('')}</ul>
+    <button class="btn ghost small" data-act="clear" style="margin-top:8px">Gekaufte entfernen</button></div>`;
+  el.innerHTML = html;
+}
+
+/* ---------- Essensplan ---------- */
+function buildEssen() {
+  $('#view').innerHTML = `
+    <div class="weeknav">
+      <button class="btn ghost small" id="prev">‹ Zurück</button>
+      <span class="label" id="wlabel"></span>
+      <button class="btn ghost small" id="next">Weiter ›</button>
+    </div>
+    <div id="plan"></div>`;
+  $('#prev').onclick = () => { weekStart = addDays(weekStart, -7); loadEssen(); };
+  $('#next').onclick = () => { weekStart = addDays(weekStart, 7); loadEssen(); };
+  const plan = $('#plan');
+  plan.onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target, input = f.querySelector('input');
+    const text = input.value.trim();
+    if (!text) return;
+    await run(sb.from('essensplan').insert({ datum: f.dataset.datum, mahlzeit: f.dataset.meal, freitext: text }));
+    input.value = '';
+    loadEssen();
+  };
+  plan.onclick = async e => {
+    const b = e.target.closest('[data-del]');
+    if (!b) return;
+    await run(sb.from('essensplan').delete().eq('id', b.dataset.del));
+    loadEssen();
+  };
+  loadEssen();
+}
+
+async function loadEssen() {
+  const plan = $('#plan');
+  if (!plan) return;
+  const from = fmt(weekStart), to = fmt(addDays(weekStart, 6));
+  const rows = await run(sb.from('essensplan').select('*').gte('datum', from).lte('datum', to));
+
+  // Eingaben beim Neuzeichnen erhalten
+  const saved = {};
+  let focusKey = null;
+  plan.querySelectorAll('input[data-key]').forEach(i => {
+    if (i.value) saved[i.dataset.key] = i.value;
+    if (document.activeElement === i) focusKey = i.dataset.key;
+  });
+
+  const fmtShort = d => d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+  const weekEnd = addDays(weekStart, 6);
+  $('#wlabel').textContent = `${fmtShort(weekStart)} – ${fmtShort(weekEnd)}${weekEnd.getFullYear()}`;
+
+  const today = fmt(new Date());
+  let html = '';
+  for (let n = 0; n < 7; n++) {
+    const d = addDays(weekStart, n), ds = fmt(d);
+    const title = d.toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' });
+    html += `<div class="card day ${ds === today ? 'today' : ''}"><h2 class="${ds === today ? 'today' : ''}">${esc(title)}</h2>`;
+    for (const [key, label] of MEALS) {
+      const entries = rows.filter(r => r.datum === ds && r.mahlzeit === key);
+      const k = `${ds}|${key}`;
+      html += `<div class="meal"><div class="mlabel">${label}</div>
+        <ul>${entries.map(r => `<li class="item"><span class="name">${esc(r.freitext || 'Rezept')}</span>
+          <button class="x" data-del="${r.id}" aria-label="Löschen">×</button></li>`).join('')}</ul>
+        <form data-datum="${ds}" data-meal="${key}">
+          <input data-key="${k}" placeholder="+ hinzufügen" autocomplete="off">
+          <button class="btn small" aria-label="Hinzufügen">+</button>
+        </form></div>`;
+    }
+    html += '</div>';
+  }
+  plan.innerHTML = html;
+  plan.querySelectorAll('input[data-key]').forEach(i => {
+    if (saved[i.dataset.key]) i.value = saved[i.dataset.key];
+    if (i.dataset.key === focusKey) i.focus();
+  });
+}
+
+/* ---------- Start ---------- */
+(async () => {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) await start(session.user); else showLogin();
+  sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') showLogin(); });
+})();
+</script>
+</body>
+</html>
