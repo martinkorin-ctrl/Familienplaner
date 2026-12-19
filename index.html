@@ -70,6 +70,33 @@ ul{list-style:none;margin:0;padding:0}
 .ln .t{color:var(--muted);min-width:56px;font-size:14px}
 .item .meta{font-size:12px;color:var(--muted)}
 .item.over .meta{color:var(--danger)}
+input[type=checkbox]{width:auto}
+main.wide{max-width:1100px}
+.cal{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.cal-head,.cal-allday,.cal-body{display:grid;grid-template-columns:44px repeat(7,minmax(0,1fr))}
+.dh{text-align:center;padding:6px 2px;border-left:1px solid var(--line);position:relative;font-size:12px;color:var(--muted)}
+.dh b{display:block;font-size:18px;color:var(--text);font-weight:500}
+.dh.today b{color:var(--accent)}
+.dh .addday{position:absolute;right:2px;top:2px;border:0;background:none;color:var(--muted);font-size:16px;cursor:pointer;padding:0 4px}
+.cal-allday>div{border-left:1px solid var(--line);border-top:1px solid var(--line);padding:2px;min-height:24px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.cal-allday>.axis{border-left:0;font-size:10px;color:var(--muted);padding:4px}
+.cal-body{border-top:1px solid var(--line)}
+.cal-body .axis{position:relative}
+.axis span{position:absolute;right:4px;font-size:10px;color:var(--muted);padding-top:1px}
+.col{position:relative;border-left:1px solid var(--line);background-image:repeating-linear-gradient(to bottom,var(--line) 0,var(--line) 1px,transparent 1px,transparent var(--h))}
+.col.today{background-color:color-mix(in srgb,var(--accent) 6%,transparent)}
+.ev{position:absolute;overflow:hidden;border-radius:6px;padding:2px 4px;font-size:12px;line-height:1.25;background:color-mix(in srgb,var(--c) 24%,var(--card));border-left:3px solid var(--c);cursor:pointer;box-sizing:border-box}
+.ev b{font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev small{color:var(--muted);font-size:11px}
+.ev.allday{position:static;padding:1px 4px;white-space:nowrap;text-overflow:ellipsis}
+.now{position:absolute;left:0;right:0;height:0;border-top:2px solid var(--danger);z-index:2}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.sheet{background:var(--card);width:100%;max-width:480px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+@media(min-width:600px){.sheet-bg{align-items:center}.sheet{border-radius:16px}}
+.sheet h3{margin:0 0 12px;font-size:18px}
+.sheet label.l{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+.pick{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;margin:0 6px 6px 0;cursor:pointer}
+.btnrow{display:flex;gap:8px;margin-top:16px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -161,6 +188,7 @@ function showApp() {
     <main id="view"></main>
     <nav class="tabs">
       <button data-tab="start">Start</button>
+      <button data-tab="kalender">Kalender</button>
       <button data-tab="aufgaben">Aufgaben</button>
       <button data-tab="einkauf">Einkauf</button>
       <button data-tab="essen">Essen</button>
@@ -177,6 +205,7 @@ function showApp() {
 
 function refresh(t) {
   if (tab === 'start') loadStart();
+  else if (tab === 'kalender' && t === 'termine') loadKalender();
   else if (tab === 'aufgaben' && t === 'aufgaben') loadAufgaben();
   else if (tab === 'einkauf' && t === 'einkaufsartikel') loadEinkauf();
   else if (tab === 'essen' && t === 'essensplan') loadEssen();
@@ -185,7 +214,9 @@ function refresh(t) {
 function setTab(t) {
   tab = t;
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  $('#view').classList.toggle('wide', t === 'kalender');
   if (t === 'start') buildStart();
+  else if (t === 'kalender') buildKalender();
   else if (t === 'aufgaben') buildAufgaben();
   else if (t === 'einkauf') buildEinkauf();
   else buildEssen();
@@ -332,8 +363,12 @@ async function loadEssen() {
 
 /* ---------- Personen und Hilfsfunktionen ---------- */
 const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#ef4444'];
+let kategorien = [];
 async function loadPeople() {
-  people = await run(sb.from('personen').select('*').order('erstellt_am'));
+  [people, kategorien] = await Promise.all([
+    run(sb.from('personen').select('*').order('erstellt_am')),
+    run(sb.from('kategorien').select('*').order('name'))
+  ]);
 }
 const personOf = id => people.find(p => p.id === id);
 const personChip = id => {
@@ -408,7 +443,7 @@ async function loadStart() {
   const day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const day1 = addDays(day0, 1), today = fmt(day0);
   const [termine, essen, aufgaben, einkauf, schule] = await Promise.all([
-    run(sb.from('termine').select('*').gte('start', day0.toISOString()).lt('start', day1.toISOString()).order('start')),
+    fetchTermine(day0, day1).then(r => expandTermine(r, day0, day1).sort((a, b) => a.s - b.s)),
     run(sb.from('essensplan').select('*').eq('datum', today)),
     run(sb.from('aufgaben').select('*').eq('status', 'offen').lte('faellig_am', today).order('faellig_am')),
     run(sb.from('einkaufsartikel').select('id').eq('gekauft', false)),
@@ -420,8 +455,8 @@ async function loadStart() {
       <div class="tile" data-goto="einkauf"><b>${einkauf.length}</b><span>Artikel im Einkauf</span></div>
       <div class="tile" data-goto="aufgaben"><b>${aufgaben.length}</b><span>Aufgaben fällig</span></div>
     </div>
-    <div class="card"><h2>Termine heute</h2>${termine.length ? termine.map(t => `
-      <div class="ln"><span class="t">${t.ganztaegig ? 'ganztägig' : esc(new Date(t.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))}</span><span>${esc(t.titel)}</span></div>`).join('') : '<div class="empty">Keine Termine.</div>'}</div>
+    <div class="card"><h2>Termine heute</h2>${termine.length ? termine.map(o => `
+      <div class="ln" style="cursor:pointer" data-goto="kalender"><span class="t">${o.ev.ganztaegig ? 'ganztägig' : esc(hm(o.s))}</span><span>${esc(o.ev.titel)}</span>${(o.ev.teilnehmer || []).map(personChip).join('')}</div>`).join('') : '<div class="empty">Keine Termine.</div>'}</div>
     <div class="card"><h2>Essen heute</h2>${meals.length ? meals.map(([l, r]) => `
       <div class="ln"><span class="t">${esc(l.replace('essen', ''))}</span><span>${r.map(x => esc(x.freitext || 'Rezept')).join(', ')}</span></div>`).join('') : '<div class="empty">Noch nichts geplant.</div>'}</div>
     <div class="card"><h2>Aufgaben</h2>${aufgaben.length ? `<ul>${aufgaben.map(t => `
@@ -525,6 +560,237 @@ async function loadAufgaben() {
   if (done.length) html += `<div class="card"><h2>Erledigt</h2><ul>${done.map(t => taskRow(t, today)).join('')}</ul>
     <button class="btn ghost small" data-act="clear" style="margin-top:8px">Erledigte löschen</button></div>`;
   el.innerHTML = html;
+}
+
+/* ---------- Kalender ---------- */
+const pad = n => String(n).padStart(2, '0');
+const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const shortD = d => d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+const HOUR_H = 44;
+let calFilter = 'alle', calWeek = mondayOf(new Date()), termineById = {}, calGrid = null;
+
+async function fetchTermine(from, to) {
+  const rows = await run(sb.from('termine').select('*')
+    .or(`wiederholung.not.is.null,and(start.gte.${addDays(from, -1).toISOString()},start.lt.${to.toISOString()})`));
+  rows.forEach(r => { termineById[r.id] = r; });
+  return rows;
+}
+
+function expandTermine(rows, from, to) {
+  const out = [];
+  for (const ev of rows) {
+    const S = new Date(ev.start);
+    const E = ev.ende ? new Date(ev.ende) : new Date(S.getTime() + 3600000);
+    const dur = E - S;
+    if (!ev.wiederholung) {
+      if (E > from && S < to) out.push({ ev, s: S, e: E });
+      continue;
+    }
+    const base = new Date(S.getFullYear(), S.getMonth(), S.getDate());
+    for (let d = new Date(from); d < to; d = addDays(d, 1)) {
+      if (d < base) continue;
+      const diff = Math.round((d - base) / 86400000);
+      const w = ev.wiederholung;
+      const ok = w === 'taeglich' || (w === 'woechentlich' && diff % 7 === 0)
+        || (w === 'zweiwoechentlich' && diff % 14 === 0) || (w === 'monatlich' && d.getDate() === S.getDate());
+      if (!ok) continue;
+      const s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), S.getHours(), S.getMinutes());
+      out.push({ ev, s, e: new Date(s.getTime() + dur) });
+    }
+  }
+  return out;
+}
+
+const evColor = ev => { const p = personOf((ev.teilnehmer || [])[0]); return p ? p.farbe : '#94a3b8'; };
+
+function layoutLanes(items) {
+  items.sort((a, b) => a.sm - b.sm || b.em - a.em);
+  let lanes = [], cluster = [], end = -1;
+  const flush = () => { cluster.forEach(x => { x.lanes = lanes.length; }); cluster = []; lanes = []; end = -1; };
+  for (const it of items) {
+    if (cluster.length && it.sm >= end) flush();
+    let l = lanes.findIndex(x => x <= it.sm);
+    if (l < 0) { l = lanes.length; lanes.push(0); }
+    lanes[l] = it.em; it.lane = l; cluster.push(it); end = Math.max(end, it.em);
+  }
+  flush();
+}
+
+function buildKalender() {
+  $('#view').innerHTML = `
+    <div class="weeknav">
+      <button class="btn ghost small" id="cprev" aria-label="Vorherige Woche">‹</button>
+      <span class="label" id="clabel"></span>
+      <span><button class="btn ghost small" id="ctoday">Heute</button> <button class="btn ghost small" id="cnext" aria-label="Nächste Woche">›</button></span>
+    </div>
+    <div class="filters" id="cfilters"></div>
+    <div id="cal"></div>
+    <button class="btn" id="cadd" style="width:100%;margin-top:12px">+ Termin</button>`;
+  $('#cprev').onclick = () => { calWeek = addDays(calWeek, -7); loadKalender(); };
+  $('#cnext').onclick = () => { calWeek = addDays(calWeek, 7); loadKalender(); };
+  $('#ctoday').onclick = () => { calWeek = mondayOf(new Date()); loadKalender(); };
+  $('#cadd').onclick = () => openTermin(null, fmt(new Date()));
+  $('#cfilters').onclick = e => {
+    const b = e.target.closest('[data-f]');
+    if (b) { calFilter = b.dataset.f; loadKalender(); }
+  };
+  $('#cal').onclick = e => {
+    const o = e.target.closest('[data-open]');
+    if (o) return openTermin(termineById[o.dataset.open]);
+    const d = e.target.closest('[data-day]');
+    if (d) openTermin(null, d.dataset.day);
+  };
+  loadKalender();
+}
+
+async function loadKalender() {
+  const box = $('#cal');
+  if (!box) return;
+  const from = calWeek, to = addDays(calWeek, 7);
+  const rows = await fetchTermine(from, to);
+  if (calFilter !== 'alle' && !personOf(calFilter)) calFilter = 'alle';
+  let occ = expandTermine(rows, from, to);
+  if (calFilter !== 'alle') occ = occ.filter(o => (o.ev.teilnehmer || []).includes(calFilter));
+
+  const weekEnd = addDays(calWeek, 6);
+  $('#clabel').textContent = `${shortD(calWeek)} – ${shortD(weekEnd)}${weekEnd.getFullYear()}`;
+  $('#cfilters').innerHTML =
+    `<button class="f ${calFilter === 'alle' ? 'on' : ''}" data-f="alle">Alle</button>` +
+    people.map(p => `<button class="f ${calFilter === p.id ? 'on' : ''}" data-f="${p.id}"><i class="dot" style="background:${esc(p.farbe)};margin-right:6px"></i>${esc(p.name)}</button>`).join('');
+
+  const days = Array.from({ length: 7 }, (_, i) => addDays(calWeek, i));
+  const today = fmt(new Date());
+  const segs = days.map(d => {
+    const d1 = addDays(d, 1);
+    return occ.filter(o => o.s < d1 && o.e > d).map(o => {
+      const s = new Date(Math.max(o.s, d)), e = new Date(Math.min(o.e, d1));
+      return { o, s, e, sm: (s - d) / 60000, em: (e - d) / 60000 };
+    });
+  });
+
+  calGrid = window.innerWidth >= 760;
+  if (!calGrid) {
+    box.innerHTML = days.map((d, i) => {
+      const list = segs[i].slice().sort((a, b) => (b.o.ev.ganztaegig - a.o.ev.ganztaegig) || a.s - b.s);
+      const isToday = fmt(d) === today;
+      return `<div class="card day ${isToday ? 'today' : ''}">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h2 class="${isToday ? 'today' : ''}" style="margin:0">${esc(d.toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' }))}</h2>
+          <button class="x" data-day="${fmt(d)}" aria-label="Termin hinzufügen">+</button>
+        </div>
+        ${list.length ? `<ul style="margin-top:6px">${list.map(x => `
+          <li class="item" data-open="${x.o.ev.id}" style="cursor:pointer">
+            <span class="qty" style="min-width:56px">${x.o.ev.ganztaegig ? 'ganztägig' : esc(hm(x.s))}</span>
+            <div class="name"><div>${esc(x.o.ev.titel)}</div>${x.o.ev.ort ? `<div class="meta">${esc(x.o.ev.ort)}</div>` : ''}</div>
+            ${(x.o.ev.teilnehmer || []).map(personChip).join('')}
+          </li>`).join('')}</ul>` : ''}
+      </div>`;
+    }).join('');
+    return;
+  }
+
+  const timedAll = segs.flat().filter(x => !x.o.ev.ganztaegig);
+  let h0 = 6, h1 = 22;
+  timedAll.forEach(x => { h0 = Math.min(h0, Math.floor(x.sm / 60)); h1 = Math.max(h1, Math.ceil(x.em / 60)); });
+  h1 = Math.min(h1, 24);
+  const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+  const hasAllday = segs.flat().some(x => x.o.ev.ganztaegig);
+
+  const head = `<div class="cal-head"><div></div>${days.map(d => `
+    <div class="dh ${fmt(d) === today ? 'today' : ''}">${esc(d.toLocaleDateString('de-DE', { weekday: 'short' }))}<b>${d.getDate()}</b>
+    <button class="addday" data-day="${fmt(d)}" aria-label="Termin hinzufügen">+</button></div>`).join('')}</div>`;
+
+  const allday = hasAllday ? `<div class="cal-allday"><div class="axis">ganztägig</div>${days.map((d, i) => `<div>${segs[i].filter(x => x.o.ev.ganztaegig).map(x =>
+    `<div class="ev allday" data-open="${x.o.ev.id}" style="--c:${esc(evColor(x.o.ev))}"><b>${esc(x.o.ev.titel)}</b></div>`).join('')}</div>`).join('')}</div>` : '';
+
+  const axis = `<div class="axis" style="height:${(h1 - h0) * HOUR_H}px">${Array.from({ length: h1 - h0 }, (_, i) =>
+    `<span style="top:${i * HOUR_H}px">${pad(h0 + i)}:00</span>`).join('')}</div>`;
+
+  const cols = days.map((d, i) => {
+    const items = segs[i].filter(x => !x.o.ev.ganztaegig);
+    layoutLanes(items);
+    const isToday = fmt(d) === today;
+    const nowLine = isToday && nowMin / 60 >= h0 && nowMin / 60 <= h1 ? `<div class="now" style="top:${(nowMin / 60 - h0) * HOUR_H}px"></div>` : '';
+    return `<div class="col ${isToday ? 'today' : ''}" style="height:${(h1 - h0) * HOUR_H}px;--h:${HOUR_H}px">${items.map(x => {
+      const top = (x.sm / 60 - h0) * HOUR_H, hgt = Math.max((x.em - x.sm) / 60 * HOUR_H, 20);
+      return `<div class="ev" data-open="${x.o.ev.id}" style="top:${top}px;height:${hgt}px;left:calc(${x.lane} / ${x.lanes} * 100% + 1px);width:calc(100% / ${x.lanes} - 3px);--c:${esc(evColor(x.o.ev))}">
+        <b>${esc(x.o.ev.titel)}</b><small>${esc(hm(x.s))}–${esc(hm(x.e))}</small></div>`;
+    }).join('')}${nowLine}</div>`;
+  }).join('');
+
+  box.innerHTML = `<div class="cal">${head}${allday}<div class="cal-body">${axis}${cols}</div></div>`;
+}
+
+window.addEventListener('resize', () => {
+  if (tab === 'kalender' && calGrid !== (window.innerWidth >= 760)) loadKalender();
+});
+
+function closeSheet() { const s = $('#sheet'); if (s) s.remove(); }
+
+function openTermin(ev, dayStr) {
+  closeSheet();
+  const S = ev ? new Date(ev.start) : null, E = ev && ev.ende ? new Date(ev.ende) : null;
+  const sel = ev ? (ev.teilnehmer || []) : [me.id];
+  const allday = !!(ev && ev.ganztaegig);
+  const bg = document.createElement('div');
+  bg.className = 'sheet-bg'; bg.id = 'sheet';
+  bg.innerHTML = `<div class="sheet"><form id="tform">
+    <h3>${ev ? 'Termin bearbeiten' : 'Neuer Termin'}</h3>
+    <input name="titel" placeholder="Titel" required autocomplete="off" value="${esc(ev ? ev.titel : '')}">
+    <label class="l">Datum</label>
+    <input type="date" name="datum" required value="${esc(ev ? fmt(S) : dayStr)}">
+    <label class="l" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="allday" ${allday ? 'checked' : ''}> ganztägig</label>
+    <div class="row" id="times" ${allday ? 'hidden' : ''}>
+      <div class="grow"><label class="l">Von</label><input type="time" name="von" value="${S && !allday ? hm(S) : '09:00'}"></div>
+      <div class="grow"><label class="l">Bis</label><input type="time" name="bis" value="${E && !allday ? hm(E) : '10:00'}"></div>
+    </div>
+    <label class="l">Wer ist dabei?</label>
+    <div>${people.map(p => `<label class="pick"><input type="checkbox" name="tn" value="${p.id}" ${sel.includes(p.id) ? 'checked' : ''}><i class="dot" style="background:${esc(p.farbe)}"></i>${esc(p.name)}</label>`).join('')}</div>
+    <label class="l">Ort</label>
+    <input name="ort" autocomplete="off" value="${esc((ev && ev.ort) || '')}">
+    <label class="l">Kategorie</label>
+    <select name="kat"><option value="">Keine</option>${kategorien.map(k => `<option value="${k.id}" ${ev && ev.kategorie_id === k.id ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select>
+    <label class="l">Wiederholung</label>
+    <select name="rep">${REPS.map(([v, l]) => `<option value="${v}" ${ev && (ev.wiederholung || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    ${ev && ev.wiederholung ? '<p class="sub" style="margin:8px 0 0">Änderungen gelten für die ganze Serie.</p>' : ''}
+    <div class="btnrow"><button class="btn grow">Speichern</button>${ev ? '<button type="button" class="btn ghost" id="tdel">Löschen</button>' : ''}<button type="button" class="btn ghost" id="tcancel">Abbrechen</button></div>
+  </form></div>`;
+  document.body.appendChild(bg);
+
+  bg.onclick = e => { if (e.target === bg) closeSheet(); };
+  $('#tcancel').onclick = closeSheet;
+  const form = $('#tform');
+  form.allday.onchange = () => { $('#times').hidden = form.allday.checked; };
+  if (ev) {
+    $('#tdel').onclick = async () => {
+      if (!confirm(ev.wiederholung ? 'Die ganze Serie löschen?' : 'Termin löschen?')) return;
+      await run(sb.from('termine').delete().eq('id', ev.id));
+      closeSheet(); loadKalender();
+    };
+  }
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target, datum = f.datum.value, ganz = f.allday.checked;
+    let start, ende;
+    if (ganz) {
+      start = new Date(`${datum}T00:00:00`); ende = new Date(`${datum}T23:59:00`);
+    } else {
+      start = new Date(`${datum}T${f.von.value || '09:00'}:00`); ende = new Date(`${datum}T${f.bis.value || '10:00'}:00`);
+      if (ende <= start) return toast('Das Ende muss nach dem Beginn liegen.');
+    }
+    const body = {
+      titel: f.titel.value.trim(),
+      start: start.toISOString(), ende: ende.toISOString(), ganztaegig: ganz,
+      wiederholung: f.rep.value || null,
+      ort: f.ort.value.trim() || null,
+      kategorie_id: f.kat.value || null,
+      teilnehmer: [...f.querySelectorAll('input[name=tn]:checked')].map(i => i.value)
+    };
+    if (ev) await run(sb.from('termine').update(body).eq('id', ev.id));
+    else await run(sb.from('termine').insert(body));
+    closeSheet(); loadKalender();
+  };
+  form.titel.focus();
 }
 
 /* ---------- Start ---------- */
