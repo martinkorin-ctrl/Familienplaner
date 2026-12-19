@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2563eb">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('fp-theme')||'blau'}catch(e){}</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Familie">
 <link rel="manifest" href="manifest.webmanifest">
@@ -11,10 +12,20 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <title>Familienplaner</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--text:#1a1d21;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;--accent-text:#fff;--done:#9ca3af;--danger:#dc2626}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d23;--text:#e8eaed;--muted:#9aa0a6;--line:#2a2e36;--accent:#4f8cff;--accent-text:#0b1220;--done:#6b7280;--danger:#f87171}}
+:root{--bg:#f6f7f9;--page:color-mix(in srgb,var(--accent) 5%,var(--bg));--card:#fff;--text:#1a1d21;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;--accent-text:#fff;--accent-ink:var(--accent);--done:#9ca3af;--danger:#dc2626}
+:root[data-theme=gelb]{--accent:#eab308;--accent-text:#1a1d21;--accent-ink:#a16207}
+:root[data-theme=gruen]{--accent:#16a34a;--accent-text:#fff}
+:root[data-theme=violett]{--accent:#7c3aed;--accent-text:#fff}
+:root[data-theme=rot]{--accent:#dc2626;--accent-text:#fff}
+@media(prefers-color-scheme:dark){
+:root{--bg:#0f1115;--card:#1a1d23;--text:#e8eaed;--muted:#9aa0a6;--line:#2a2e36;--accent:#4f8cff;--accent-text:#0b1220;--done:#6b7280;--danger:#f87171}
+:root[data-theme=gelb]{--accent:#facc15;--accent-text:#1a1d21;--accent-ink:var(--accent)}
+:root[data-theme=gruen]{--accent:#4ade80;--accent-text:#0b1220}
+:root[data-theme=violett]{--accent:#a78bfa;--accent-text:#0b1220}
+:root[data-theme=rot]{--accent:#f87171;--accent-text:#0b1220}
+}
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+html,body{margin:0;background:var(--page);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 body{min-height:100vh}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--card);border-bottom:1px solid var(--line)}
 header h1{font-size:18px;margin:0}
@@ -22,13 +33,13 @@ header .who{font-size:13px;color:var(--muted);display:flex;gap:10px;align-items:
 main{max-width:640px;margin:0 auto;padding:16px 16px calc(84px + env(safe-area-inset-bottom))}
 nav.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
 nav.tabs button{flex:1;padding:12px 0;border:0;background:none;color:var(--muted);font:inherit;font-size:14px;cursor:pointer}
-nav.tabs button.on{color:var(--accent);font-weight:600}
+nav.tabs button.on{color:var(--accent-ink);font-weight:600}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
 .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 0 8px}
 input,select,button{font:inherit}
 input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
 .btn{padding:10px 14px;border:0;border-radius:8px;background:var(--accent);color:var(--accent-text);font-weight:600;cursor:pointer}
-.btn.ghost{background:none;color:var(--accent);border:1px solid var(--line)}
+.btn.ghost{background:none;color:var(--accent-ink);border:1px solid var(--line)}
 .btn.small{padding:6px 10px;font-size:14px}
 .row{display:flex;gap:8px;margin-bottom:8px}
 .row>*{min-width:0}
@@ -46,7 +57,7 @@ ul{list-style:none;margin:0;padding:0}
 .weeknav{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
 .weeknav .label{font-weight:600}
 .day.today{border-color:var(--accent)}
-.day h2.today{color:var(--accent)}
+.day h2.today{color:var(--accent-ink)}
 .meal{margin-top:10px}
 .meal .mlabel{font-size:13px;color:var(--muted);margin-bottom:2px}
 .meal form{display:flex;gap:6px;margin-top:4px}
@@ -76,7 +87,12 @@ main.wide{max-width:1100px}
 .cal-head,.cal-allday,.cal-body{display:grid;grid-template-columns:44px repeat(7,minmax(0,1fr))}
 .dh{text-align:center;padding:6px 2px;border-left:1px solid var(--line);position:relative;font-size:12px;color:var(--muted)}
 .dh b{display:block;font-size:18px;color:var(--text);font-weight:500}
-.dh.today b{color:var(--accent)}
+.dh.today b{color:var(--accent-ink)}
+.swatches{display:flex;gap:14px;flex-wrap:wrap}
+.sw{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;color:var(--text);cursor:pointer;font-size:13px;padding:0}
+.sw i{width:52px;height:52px;border-radius:50%;background:var(--c);display:flex;align-items:center;justify-content:center;color:var(--ck);font-style:normal;font-size:24px;border:3px solid transparent;box-shadow:inset 0 0 0 2px var(--card)}
+.sw.on i{border-color:var(--text)}
+.sw.on span{font-weight:600}
 .dh .addday{position:absolute;right:2px;top:2px;border:0;background:none;color:var(--muted);font-size:16px;cursor:pointer;padding:0 4px}
 .cal-allday>div{border-left:1px solid var(--line);border-top:1px solid var(--line);padding:2px;min-height:24px;display:flex;flex-direction:column;gap:2px;min-width:0}
 .cal-allday>.axis{border-left:0;font-size:10px;color:var(--muted);padding:4px}
@@ -116,6 +132,20 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const fmt = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const mondayOf = d => addDays(d, -((d.getDay() + 6) % 7));
+
+const THEMES = [['blau', 'Blau', '#2563eb', '#fff'], ['gelb', 'Gelb', '#eab308', '#1a1d21'], ['gruen', 'Grün', '#16a34a', '#fff'], ['violett', 'Violett', '#7c3aed', '#fff'], ['rot', 'Rot', '#dc2626', '#fff']];
+function getTheme() {
+  try { const t = localStorage.getItem('fp-theme'); if (THEMES.some(x => x[0] === t)) return t; } catch (e) {}
+  return 'blau';
+}
+function applyTheme(t, save) {
+  if (!THEMES.some(x => x[0] === t)) t = 'blau';
+  document.documentElement.dataset.theme = t;
+  if (save) { try { localStorage.setItem('fp-theme', t); } catch (e) {} }
+  const m = document.querySelector('meta[name=theme-color]');
+  if (m) m.content = THEMES.find(x => x[0] === t)[2];
+}
+applyTheme(getTheme(), false);
 
 let me = null, tab = 'start', weekStart = mondayOf(new Date()), channel = null, people = [];
 
@@ -183,7 +213,7 @@ function showApp() {
   $('#app').innerHTML = `
     <header>
       <h1>Familienplaner</h1>
-      <div class="who"><span>${esc(me.name)}</span><button class="btn ghost small" id="logout">Abmelden</button></div>
+      <div class="who"><span>${esc(me.name)}</span><button class="btn ghost small" id="gear" title="Einstellungen" aria-label="Einstellungen" style="font-size:18px;line-height:1">⚙</button></div>
     </header>
     <main id="view"></main>
     <nav class="tabs">
@@ -193,7 +223,7 @@ function showApp() {
       <button data-tab="einkauf">Einkauf</button>
       <button data-tab="essen">Essen</button>
     </nav>`;
-  $('#logout').onclick = async () => { await sb.auth.signOut(); showLogin(); };
+  $('#gear').onclick = () => setTab('einstellungen');
   document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 
   channel = sb.channel('live');
@@ -219,7 +249,35 @@ function setTab(t) {
   else if (t === 'kalender') buildKalender();
   else if (t === 'aufgaben') buildAufgaben();
   else if (t === 'einkauf') buildEinkauf();
+  else if (t === 'einstellungen') buildSettings();
   else buildEssen();
+}
+
+/* ---------- Einstellungen ---------- */
+function buildSettings() {
+  const cur = getTheme();
+  $('#view').innerHTML = `
+    <h2 style="margin:0 0 14px;font-size:20px">Einstellungen</h2>
+    <div class="card">
+      <h2>Farbdesign</h2>
+      <div class="swatches" id="swatches">${THEMES.map(([k, l, c, ck]) => `
+        <button class="sw ${k === cur ? 'on' : ''}" data-t="${k}" style="--c:${c};--ck:${ck}" aria-pressed="${k === cur}">
+          <i>${k === cur ? '✓' : ''}</i><span>${l}</span>
+        </button>`).join('')}</div>
+      <p class="sub" style="margin:12px 0 0">Gilt für dieses Gerät und bleibt gespeichert.</p>
+    </div>
+    <div class="card">
+      <h2>Konto</h2>
+      <p style="margin:0 0 10px">Angemeldet als ${esc(me.name)}</p>
+      <button class="btn ghost" id="logout">Abmelden</button>
+    </div>`;
+  $('#swatches').onclick = e => {
+    const b = e.target.closest('[data-t]');
+    if (!b) return;
+    applyTheme(b.dataset.t, true);
+    buildSettings();
+  };
+  $('#logout').onclick = async () => { await sb.auth.signOut(); showLogin(); };
 }
 
 /* ---------- Einkaufszettel ---------- */
