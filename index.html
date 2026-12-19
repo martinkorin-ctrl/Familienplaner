@@ -56,6 +56,20 @@ ul{list-style:none;margin:0;padding:0}
 .center h1{text-align:center}
 .center .card form>*{margin-bottom:10px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom));background:#111;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;z-index:10;max-width:90%}
+.chip{font-size:12px;padding:2px 8px;border-radius:8px;background:var(--bg);color:var(--muted);display:inline-flex;align-items:center;gap:5px;white-space:nowrap;border:1px solid var(--line)}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block}
+.sub{font-size:14px;color:var(--muted);margin:0 0 14px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer}
+.tile b{display:block;font-size:24px;font-weight:600}
+.tile span{font-size:13px;color:var(--muted)}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.f{font-size:14px;padding:5px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer}
+.f.on{background:var(--accent);color:var(--accent-text);border-color:transparent}
+.ln{display:flex;align-items:center;gap:10px;padding:4px 0}
+.ln .t{color:var(--muted);min-width:56px;font-size:14px}
+.item .meta{font-size:12px;color:var(--muted)}
+.item.over .meta{color:var(--danger)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -76,7 +90,7 @@ const fmt = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-$
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const mondayOf = d => addDays(d, -((d.getDay() + 6) % 7));
 
-let me = null, tab = 'einkauf', weekStart = mondayOf(new Date()), channel = null;
+let me = null, tab = 'start', weekStart = mondayOf(new Date()), channel = null, people = [];
 
 function toast(msg) {
   const t = document.createElement('div');
@@ -126,7 +140,8 @@ function showNameSetup(user) {
     e.preventDefault();
     const name = e.target.name.value.trim();
     if (!name) return;
-    me = await run(sb.from('personen').insert({ user_id: user.id, name }).select().single());
+    const n = (await run(sb.from('personen').select('id'))).length;
+    me = await run(sb.from('personen').insert({ user_id: user.id, name, farbe: COLORS[n % COLORS.length] }).select().single());
     showApp();
   };
 }
@@ -145,23 +160,35 @@ function showApp() {
     </header>
     <main id="view"></main>
     <nav class="tabs">
+      <button data-tab="start">Start</button>
+      <button data-tab="aufgaben">Aufgaben</button>
       <button data-tab="einkauf">Einkauf</button>
-      <button data-tab="essen">Essensplan</button>
+      <button data-tab="essen">Essen</button>
     </nav>`;
   $('#logout').onclick = async () => { await sb.auth.signOut(); showLogin(); };
   document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 
-  channel = sb.channel('live')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'einkaufsartikel' }, () => tab === 'einkauf' && loadEinkauf())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'essensplan' }, () => tab === 'essen' && loadEssen())
-    .subscribe();
-  setTab(tab);
+  channel = sb.channel('live');
+  ['einkaufsartikel', 'essensplan', 'aufgaben', 'termine', 'schulaufgaben'].forEach(t =>
+    channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => refresh(t)));
+  channel.subscribe();
+  loadPeople().then(() => setTab(tab));
+}
+
+function refresh(t) {
+  if (tab === 'start') loadStart();
+  else if (tab === 'aufgaben' && t === 'aufgaben') loadAufgaben();
+  else if (tab === 'einkauf' && t === 'einkaufsartikel') loadEinkauf();
+  else if (tab === 'essen' && t === 'essensplan') loadEssen();
 }
 
 function setTab(t) {
   tab = t;
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-  if (t === 'einkauf') buildEinkauf(); else buildEssen();
+  if (t === 'start') buildStart();
+  else if (t === 'aufgaben') buildAufgaben();
+  else if (t === 'einkauf') buildEinkauf();
+  else buildEssen();
 }
 
 /* ---------- Einkaufszettel ---------- */
@@ -301,6 +328,203 @@ async function loadEssen() {
     if (saved[i.dataset.key]) i.value = saved[i.dataset.key];
     if (i.dataset.key === focusKey) i.focus();
   });
+}
+
+/* ---------- Personen und Hilfsfunktionen ---------- */
+const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#ef4444'];
+async function loadPeople() {
+  people = await run(sb.from('personen').select('*').order('erstellt_am'));
+}
+const personOf = id => people.find(p => p.id === id);
+const personChip = id => {
+  const p = personOf(id);
+  return p ? `<span class="chip"><i class="dot" style="background:${esc(p.farbe)}"></i>${esc(p.name)}</span>` : '';
+};
+const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const fmtD = s => parseD(s).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+
+const REPS = [['', 'einmalig'], ['taeglich', 'täglich'], ['woechentlich', 'wöchentlich'], ['zweiwoechentlich', 'alle 2 Wochen'], ['monatlich', 'monatlich']];
+const repLabel = v => (REPS.find(r => r[0] === v) || [])[1] && v ? REPS.find(r => r[0] === v)[1] : '';
+
+function nextDate(t) {
+  const todayD = parseD(fmt(new Date()));
+  const step = x => t.wiederholung === 'taeglich' ? addDays(x, 1)
+    : t.wiederholung === 'woechentlich' ? addDays(x, 7)
+    : t.wiederholung === 'zweiwoechentlich' ? addDays(x, 14)
+    : new Date(x.getFullYear(), x.getMonth() + 1, x.getDate());
+  let d = step(parseD(t.faellig_am || fmt(todayD)));
+  while (d <= todayD) d = step(d);
+  return fmt(d);
+}
+
+async function toggleTask(id) {
+  const t = await run(sb.from('aufgaben').select('*').eq('id', id).single());
+  const done = t.status !== 'erledigt';
+  await run(sb.from('aufgaben').update({ status: done ? 'erledigt' : 'offen' }).eq('id', id));
+  if (done && t.wiederholung) {
+    const next = nextDate(t);
+    const ex = await run(sb.from('aufgaben').select('id').eq('titel', t.titel).eq('status', 'offen').eq('faellig_am', next).limit(1));
+    if (!ex.length) {
+      await run(sb.from('aufgaben').insert({
+        titel: t.titel, faellig_am: next, zugewiesen_an: t.zugewiesen_an,
+        kategorie_id: t.kategorie_id, wiederholung: t.wiederholung
+      }));
+    }
+  }
+}
+
+const taskRow = (t, today) => {
+  const done = t.status === 'erledigt';
+  const over = !done && t.faellig_am && t.faellig_am < today;
+  const meta = [t.faellig_am ? fmtD(t.faellig_am) : '', repLabel(t.wiederholung)].filter(Boolean).join(' · ');
+  return `<li class="item ${done ? 'done' : ''} ${over ? 'over' : ''}">
+    <button class="chk" data-act="toggle" data-id="${t.id}" aria-label="Abhaken">${done ? '✓' : ''}</button>
+    <div class="name"><div>${esc(t.titel)}</div>${meta ? `<div class="meta">${esc(meta)}</div>` : ''}</div>
+    ${personChip(t.zugewiesen_an)}
+    <button class="x" data-act="del" data-id="${t.id}" aria-label="Löschen">×</button>
+  </li>`;
+};
+
+/* ---------- Startseite / Dashboard ---------- */
+function buildStart() {
+  const d = new Date();
+  $('#view').innerHTML = `
+    <h2 style="margin:0 0 2px;font-size:20px">Hallo ${esc(me.name)}</h2>
+    <p class="sub">${esc(d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
+    <div id="start"></div>`;
+  $('#start').onclick = async e => {
+    const g = e.target.closest('[data-goto]');
+    if (g) return setTab(g.dataset.goto);
+    const b = e.target.closest('[data-act="toggle"]');
+    if (b) { await toggleTask(b.dataset.id); loadStart(); }
+  };
+  loadStart();
+}
+
+async function loadStart() {
+  const box = $('#start');
+  if (!box) return;
+  const now = new Date();
+  const day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day1 = addDays(day0, 1), today = fmt(day0);
+  const [termine, essen, aufgaben, einkauf, schule] = await Promise.all([
+    run(sb.from('termine').select('*').gte('start', day0.toISOString()).lt('start', day1.toISOString()).order('start')),
+    run(sb.from('essensplan').select('*').eq('datum', today)),
+    run(sb.from('aufgaben').select('*').eq('status', 'offen').lte('faellig_am', today).order('faellig_am')),
+    run(sb.from('einkaufsartikel').select('id').eq('gekauft', false)),
+    run(sb.from('schulaufgaben').select('*').eq('erledigt', false).order('abgabe_am', { nullsFirst: false }))
+  ]);
+  const meals = MEALS.map(([k, l]) => [l, essen.filter(r => r.mahlzeit === k)]).filter(([, r]) => r.length);
+  box.innerHTML = `
+    <div class="tiles">
+      <div class="tile" data-goto="einkauf"><b>${einkauf.length}</b><span>Artikel im Einkauf</span></div>
+      <div class="tile" data-goto="aufgaben"><b>${aufgaben.length}</b><span>Aufgaben fällig</span></div>
+    </div>
+    <div class="card"><h2>Termine heute</h2>${termine.length ? termine.map(t => `
+      <div class="ln"><span class="t">${t.ganztaegig ? 'ganztägig' : esc(new Date(t.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))}</span><span>${esc(t.titel)}</span></div>`).join('') : '<div class="empty">Keine Termine.</div>'}</div>
+    <div class="card"><h2>Essen heute</h2>${meals.length ? meals.map(([l, r]) => `
+      <div class="ln"><span class="t">${esc(l.replace('essen', ''))}</span><span>${r.map(x => esc(x.freitext || 'Rezept')).join(', ')}</span></div>`).join('') : '<div class="empty">Noch nichts geplant.</div>'}</div>
+    <div class="card"><h2>Aufgaben</h2>${aufgaben.length ? `<ul>${aufgaben.map(t => `
+      <li class="item ${t.faellig_am < today ? 'over' : ''}">
+        <button class="chk" data-act="toggle" data-id="${t.id}" aria-label="Abhaken"></button>
+        <div class="name"><div>${esc(t.titel)}</div>${t.faellig_am < today ? `<div class="meta">überfällig seit ${esc(fmtD(t.faellig_am))}</div>` : ''}</div>
+        ${personChip(t.zugewiesen_an)}
+      </li>`).join('')}</ul>` : '<div class="empty">Heute ist nichts fällig.</div>'}</div>
+    ${schule.length ? `<div class="card"><h2>Schule</h2><ul>${schule.slice(0, 4).map(s => `
+      <li class="item"><div class="name"><div>${esc([s.fach, s.beschreibung].filter(Boolean).join(': '))}</div>
+      <div class="meta">${s.abgabe_am ? 'bis ' + esc(fmtD(s.abgabe_am)) : ''}</div></div>${personChip(s.kind_id)}</li>`).join('')}</ul></div>` : ''}`;
+}
+
+/* ---------- Aufgaben ---------- */
+let aufFilter = 'alle';
+
+function buildAufgaben() {
+  $('#view').innerHTML = `
+    <div class="card">
+      <form id="taskform">
+        <div class="row"><input class="grow" name="titel" placeholder="Neue Aufgabe" required autocomplete="off"></div>
+        <div class="row">
+          <input type="date" name="datum" class="grow" aria-label="Fällig am">
+          <select name="wer" class="grow" aria-label="Zuständig">
+            <option value="">Niemand</option>
+            ${people.map(p => `<option value="${p.id}" ${p.id === me.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="row"><select name="rep" class="grow" aria-label="Wiederholung">${REPS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
+        <button class="btn" style="width:100%">Hinzufügen</button>
+      </form>
+    </div>
+    <div class="filters" id="filters"></div>
+    <div id="tasks"></div>`;
+
+  $('#taskform').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target;
+    const rep = f.rep.value || null;
+    await run(sb.from('aufgaben').insert({
+      titel: f.titel.value.trim(),
+      faellig_am: f.datum.value || (rep ? fmt(new Date()) : null),
+      zugewiesen_an: f.wer.value || null,
+      wiederholung: rep
+    }));
+    f.titel.value = ''; f.datum.value = ''; f.rep.value = '';
+    f.titel.focus();
+    loadAufgaben();
+  };
+  $('#filters').onclick = async e => {
+    const b = e.target.closest('[data-f]');
+    if (!b) return;
+    if (b.dataset.f === '+') {
+      const name = prompt('Name der Person ohne eigenes Konto (z. B. Kind):');
+      if (name && name.trim()) {
+        await run(sb.from('personen').insert({ name: name.trim(), rolle: 'kind', farbe: COLORS[people.length % COLORS.length] }));
+        await loadPeople();
+        buildAufgaben();
+      }
+      return;
+    }
+    aufFilter = b.dataset.f;
+    loadAufgaben();
+  };
+  $('#tasks').onclick = async e => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    if (b.dataset.act === 'toggle') await toggleTask(b.dataset.id);
+    if (b.dataset.act === 'del') await run(sb.from('aufgaben').delete().eq('id', b.dataset.id));
+    if (b.dataset.act === 'clear' && confirm('Alle erledigten Aufgaben löschen?')) await run(sb.from('aufgaben').delete().eq('status', 'erledigt'));
+    loadAufgaben();
+  };
+  loadAufgaben();
+}
+
+async function loadAufgaben() {
+  const el = $('#tasks');
+  if (!el) return;
+  const all = await run(sb.from('aufgaben').select('*').order('faellig_am', { nullsFirst: false }));
+  if (aufFilter !== 'alle' && !personOf(aufFilter)) aufFilter = 'alle';
+  const rows = all.filter(t => aufFilter === 'alle' || t.zugewiesen_an === aufFilter);
+
+  $('#filters').innerHTML =
+    `<button class="f ${aufFilter === 'alle' ? 'on' : ''}" data-f="alle">Alle</button>` +
+    people.map(p => `<button class="f ${aufFilter === p.id ? 'on' : ''}" data-f="${p.id}">${esc(p.name)}</button>`).join('') +
+    `<button class="f" data-f="+" aria-label="Person hinzufügen">+ Person</button>`;
+
+  const today = fmt(new Date()), soon = fmt(addDays(new Date(), 7));
+  const open = rows.filter(t => t.status !== 'erledigt');
+  const done = rows.filter(t => t.status === 'erledigt').sort((a, b) => (b.faellig_am || '').localeCompare(a.faellig_am || '')).slice(0, 10);
+  const groups = [
+    ['Überfällig', open.filter(t => t.faellig_am && t.faellig_am < today)],
+    ['Heute', open.filter(t => t.faellig_am === today)],
+    ['Diese Woche', open.filter(t => t.faellig_am > today && t.faellig_am <= soon)],
+    ['Später', open.filter(t => t.faellig_am > soon)],
+    ['Ohne Datum', open.filter(t => !t.faellig_am)]
+  ].filter(([, r]) => r.length);
+
+  let html = groups.map(([l, r]) => `<div class="card"><h2>${l}</h2><ul>${r.map(t => taskRow(t, today)).join('')}</ul></div>`).join('');
+  if (!open.length) html += '<div class="empty">Keine offenen Aufgaben.</div>';
+  if (done.length) html += `<div class="card"><h2>Erledigt</h2><ul>${done.map(t => taskRow(t, today)).join('')}</ul>
+    <button class="btn ghost small" data-act="clear" style="margin-top:8px">Erledigte löschen</button></div>`;
+  el.innerHTML = html;
 }
 
 /* ---------- Start ---------- */
