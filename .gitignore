@@ -1,0 +1,14 @@
+# Betriebssystem und Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Geheimnisse und lokale Dateien niemals einchecken
+.env
+.env.*
+*.local
+.supabase/
+
+# Abhängigkeiten, falls später welche dazukommen
+node_modules/
